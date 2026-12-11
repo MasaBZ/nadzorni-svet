@@ -1309,7 +1309,7 @@ function vNastavitveSplosno(){
       <li><strong>Windows:</strong> v Edgeu ali Chromu kliknite ikono za namestitev v naslovni vrstici ali gumb »Namesti aplikacijo« zgoraj.</li>
       <li><strong>iPhone:</strong> v Safariju tapnite Deli → Dodaj na začetni zaslon. Odpirajte jo vedno z ikone na začetnem zaslonu.</li>
     </ul>
-    <p class="small muted">Različica 4.1 · ${isStandalone()?"nameščena aplikacija":"v brskalniku"}</p>
+    <p class="small muted">Različica 4.2 · ${isStandalone()?"nameščena aplikacija":"v brskalniku"}</p>
   </section>`;
 }
 
@@ -1978,7 +1978,9 @@ document.addEventListener("keydown",e=>{
    RAZLIČICA 4: gradivo za seje v OneDrivu, vabila po e-pošti
    (osnutek v Outlooku), pregled vseh družb
    ========================================================= */
-const seg=s=>String(s||"").replace(/[\\/:*?"<>|#%\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,120)||"brez imena";
+// ime mape ali datoteke, ki ga OneDrive sprejme: brez prepovedanih znakov, brez pike ali presledka na začetku in koncu (npr. »d.o.o.«), brez rezerviranih imen
+const seg=s=>{let t=String(s||"").replace(/[\\/:*?"<>|#%\u0000-\u001f]+/g," ").replace(/\s+/g," ").trim().slice(0,120).replace(/^[.\s~$]+|[.\s]+$/g,"");
+  if(/^(con|prn|aux|nul|com\d|lpt\d|desktop\.ini|_vti_.*)$/i.test(t))t="_"+t;return t||"brez imena"};
 async function gTok(scopes){const r=await Sync.msal.acquireTokenSilent({scopes,account:Sync.account});return r.accessToken}
 async function gConsent(scopes,label){LS.set("consentPending",label);await persistNow();skipLockOnce();Sync.msal.acquireTokenRedirect({scopes,account:Sync.account})}
 
