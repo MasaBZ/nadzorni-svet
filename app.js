@@ -252,7 +252,7 @@ const ui={tab:"pregled",sejaId:null,draft:null,prepis:null,prepisSaved:null,leto
   sklepEdit:null,confirm:null,pending:false,izlusceni:null,izbranePredloge:null,busy:{},dirPorocilo:"",predlogaOdprta:null,novaPredloga:false,upload:{},audioUrl:{}};
 const SEJA_ST={priprava:["V pripravi",""],sklicana:["Vabilo poslano","acc"],izvedena:["Izvedena","warn"],potrjena:["Zapisnik potrjen","good"]};
 const SKLEP_ST={odprt:["Odprt",""],izvajanje:["V izvajanju","acc"],realiziran:["Realiziran","good"],brezpredmeten:["Brezpredmeten",""]};
-const DEF_TOCKE=["Ugotovitev sklepčnosti in potrditev dnevnega reda","Potrditev zapisnika prejšnje seje","Pregled realizacije sklepov","Poročilo o poslovanju družbe","Razno"];
+const DEF_TOCKE=["Pregled in potrditev zapisnika prejšnje seje","Poročanje o realizaciji sklepov prejšnje seje","Poročilo o poslovanju družbe","Razno"];
 
 function druzba(){
   const d=S.druzba||{};
@@ -768,7 +768,11 @@ Pravila:
 - Gradivo k točkam uporabi za točne podatke, ki jih zapisnik potrebuje (zneski, odstotki, datumi, variante, nazivi dokumentov). Gradiva ne povzemaj obširno; pod točko ga navedi in povzemi le bistveno, kar je bilo obravnavano.
 - Sklepe zapiši natančno, kot so bili sprejeti, vsakega z izidom glasovanja (npr. "Sklep je bil sprejet soglasno." ali s številom glasov ZA/PROTI), oštevilči jih tako kot v predlogah.
 - Nič si ne izmišljuj. Kjer prepis ni jasen (ime, številka, izid glasovanja, rok), zapiši [PREVERI: kaj je treba preveriti].
-${d.pravila?"- Upoštevaj tudi ta pravila predsednice NS (imajo prednost pred predlogami):\n"+d.pravila.split(/\n+/).filter(Boolean).map(x=>"  • "+x.trim()).join("\n")+"\n":""}- Piši v knjižni slovenščini. Vrni samo besedilo zapisnika kot navadno besedilo, brez markdown oznak (brez #, ** ali tabel). Naslove razdelkov piši z VELIKIMI ČRKAMI v svoji vrstici.
+${d.pravila?"- Upoštevaj tudi ta pravila predsednice NS (imajo prednost pred predlogami):\n"+d.pravila.split(/\n+/).filter(Boolean).map(x=>"  • "+x.trim()).join("\n")+"\n":""}- Piši v knjižni slovenščini. Vrni samo besedilo zapisnika kot navadno besedilo, brez markdown oznak (brez #, ** ali tabel).
+- Zapisnik se začne neposredno z glavo družbe (naziv, Nadzorni svet, naslov), nato »ZAPISNIK« in naslov seje. Ne dodajaj nobenega naslova ali opombe, kot je »OSNUTEK«, ne pred zapisnik ne za njim.
+- ${pred.length?"Naslove točk piši v enaki obliki kot v predlogah (npr. »Ad 1 Pregled in potrditev zapisnika 8. redne seje NS«), z veliko začetnico, ne z VELIKIMI ČRKAMI.":"Naslove točk piši v obliki »Ad 1 Naslov točke«, z veliko začetnico."}
+- ${pred.length?"Ugotovitev sklepčnosti in potrditev dnevnega reda zapiši tako, kot je v predlogah. Če v predlogah nista samostojna točka (»Ad«), ju zapiši v uvodu in ju ne oštevilči kot točko, tudi če sta v dnevnem redu spodaj navedeni kot 1. točka; točke »Ad« tedaj oštevilči od 1 naprej v vrstnem redu ostalih točk.":"Ugotovitev sklepčnosti in potrditev dnevnega reda zapiši v uvodu."}
+- Postavitev vrstic: vrstice istega sklopa piši ena pod drugo BREZ praznih vrstic vmes – glava, točke dnevnega reda (oštevilčene »1.«, »2.« …), seznam gradiva (»Gradivo pod točko n:« in pod njim vsak dokument v svoji vrstici, ki se začne z »– «), »PREDLOG SKLEPA n:« in takoj pod njim besedilo sklepa, ter izid glasovanja (Navzoči …, Za …, Proti …). Prazno vrstico uporabi samo med odstavki in med sklopi.
 
 Podatki o seji:
 - Datum: ${fmtDateLong(s.datum)}${s.ura?", začetek ob "+s.ura:""}
@@ -903,30 +907,56 @@ function zRuns(t,o={}){ // besedilo -> runs, [PREVERI] rumeno označeno
   return String(t).split(/(\[PREVERI[^\]]*\])/).filter(Boolean).map(s=>`<w:r>${rp(/^\[PREVERI/.test(s))}<w:t xml:space="preserve">${xmlEsc(s)}</w:t></w:r>`).join("");
 }
 function zPara(inner,o={}){return `<w:p><w:pPr>${o.style?`<w:pStyle w:val="${o.style}"/>`:""}${o.num?`<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${o.num}"/></w:numPr>`:""}${o.ind?`<w:ind ${o.ind}/>`:""}${o.jc?`<w:jc w:val="${o.jc}"/>`:""}</w:pPr>${inner}</w:p>`}
+const ZAP_KRAT=["NS","VPL","MOL","BIC","ŠA","VF","ZGD","DDV","AJPES","EU","d.o.o.","d.d."];
+function zapNaslov(t){ // naslov točke v VELIKIH ČRKAH → kot v dosedanjih zapisnikih (velika začetnica, kratice ostanejo)
+  if(!t||/\p{Ll}/u.test(t)||t.length<4)return t;
+  return t.split(/(\s+)/).map((w,i)=>{const c=w.replace(/[,.;:()]+$/,"");if(ZAP_KRAT.some(k=>k.toUpperCase()===c.toUpperCase()))return w.replace(c,ZAP_KRAT.find(k=>k.toUpperCase()===c.toUpperCase()));
+    const l=w.toLowerCase();return i===0?l.charAt(0).toUpperCase()+l.slice(1):l}).join("");
+}
 function zapisnikBody(text,T){
-  const L=String(text||"").replace(/\r/g,"").split("\n").map(l=>l.replace(/\s+$/,""));const out=[];
-  let mode="head",hn=0,blockSklep=false,headDone=false;
+  let L=String(text||"").replace(/\r/g,"").split("\n").map(l=>l.replace(/\s+$/,"").replace(/^\*\*|\*\*$/g,"").replace(/^#+\s*/,""));
+  // vrstice »OSNUTEK« pred glavo zapisnika izpustimo
+  while(L.length&&(!L[0].trim()||/^(ZAPISNIK\s*[–—-]\s*)?OSNUTEK\b|^OSNUTEK ZAPISNIKA/i.test(L[0].trim())))L.shift();
+  const out=[];const nb=i=>{for(let j=i+1;j<L.length;j++)if(L[j].trim())return L[j].trim();return ""};
+  const pb=i=>{for(let j=i-1;j>=0;j--)if(L[j].trim())return L[j].trim();return ""};
+  const SEKCIJA=/^(Ad\s*\d|AD\s*\d|K točki\s*\d|(Predlog\s+)?dnevn\w* red|Gradivo\s*:?$|(PREDLOG\s+)?SKLEP|Seja je bila zaklju|Zapisal|Priloga|Predsednica NS je dala|Po pojasnilu)/i;
+  const GLAS=/^(Navzoč|Prisotn\w* so bil|Za (so|je) glasoval|Proti|Vzdržal|Glasoval)/i;
+  const POSTAVKA=t=>/^\d+\s*[.)]\s+\S/.test(t)||/^[-–•]\s+\S/.test(t)||(t.length<200&&/[,.;]$/.test(t)&&!/^(Predsednic|Predsednik|Direktor|Člani|Nadzorni svet|Na podlagi|Po pojasnilu|Ker |Sejo je)/i.test(t));
+  let mode="head",hn=0,blockSklep=false,sklepBes=false;
   for(let i=0;i<L.length;i++){
-    const raw=L[i],t=raw.trim().replace(/^\*\*|\*\*$/g,"").replace(/^#+\s*/,"");
-    if(!t){out.push("<w:p/>");blockSklep=false;if(mode==="dr"||mode==="gr")mode="body";continue}
+    const t=L[i].trim();
+    if(!t){
+      const n=nb(i),p=pb(i);
+      if(mode==="head"||mode==="center")continue; // glava je strnjena
+      if(/^(Predlog\s+)?dnevn\w* red\w*\s*:?$|^Gradivo\s*:?$|^Gradivo pod to/i.test(p))continue;
+      if(mode==="dr"&&POSTAVKA(n))continue;
+      if(mode==="gr"&&(/^[-–•]?\s*Gradivo pod to/i.test(n)||(POSTAVKA(n)&&!SEKCIJA.test(n))))continue;
+      if(blockSklep&&!sklepBes)continue; // med »PREDLOG SKLEPA« in besedilom sklepa
+      if(GLAS.test(p)&&GLAS.test(n))continue; // izid glasovanja strnjeno
+      if(/^(Prisotni|Odsotni|Vabljeni|Drugi prisotni|Ostali prisotni)\b/i.test(p)&&/^(Prisotni|Odsotni|Vabljeni|Drugi prisotni|Ostali prisotni)\b/i.test(n))continue;
+      out.push("<w:p/>");blockSklep=false;if(mode==="dr"||mode==="gr")mode="body";continue}
     if(mode==="head"){
-      if(/^ZAPISNIK\b/i.test(t)){mode="center";let k=0;for(let j=out.length-1;j>=0&&out[j]==="<w:p/>";j--)k++;for(;k<5;k++)out.push("<w:p/>");out.push(zPara(zRuns(t,{b:true}),{jc:"center"}));continue}
+      if(/^ZAPISNIK\b/i.test(t)){mode="center";let k=0;for(let j=out.length-1;j>=0&&out[j]==="<w:p/>";j--)k++;for(;k<5;k++)out.push("<w:p/>");out.push(zPara(zRuns(t,{b:true}),{jc:"center"}),"<w:p/>");continue}
       hn++;out.push(zPara(zRuns(t,{b:true})+(hn===2&&T.drawing?T.drawing:""),{}));continue}
     let m;
     if(mode==="center"&&!/^(Prisotni|Odsotni|Vabljeni)\b/i.test(t)){
-      if((m=t.match(/^(ki je bila\s+)(.*)$/i)))out.push(zPara(zRuns(m[1])+zRuns(m[2],{b:true}),{jc:"center"}));
+      if((m=t.match(/^(ki je bila\s+)(.*)$/i)))out.push("<w:p/>",zPara(zRuns(m[1])+zRuns(m[2],{b:true}),{jc:"center"}));
       else out.push(zPara(zRuns(t),{jc:"center"}));continue}
-    if(mode==="center")mode="body";
+    if(mode==="center"){mode="body";out.push("<w:p/>","<w:p/>")}
     if((m=t.match(/^(Prisotni|Odsotni|Vabljeni|Zapisnikar\w*|Ostali prisotni|Drugi prisotni)\s*:\s*(.*)$/i))){out.push(zPara(zRuns(m[1]+":",{b:true})+"<w:r><w:tab/></w:r>"+zRuns(m[2]),{ind:T.labInd}));continue}
     if(/^(Predlog\s+)?dnevn\w* red\w*\s*:?$/i.test(t)){mode="dr";out.push(zPara(zRuns(t,{b:true,u:true})));continue}
     if(/^Gradivo\s*:?$/i.test(t)){mode="gr";out.push(zPara(zRuns(t,{b:true})));continue}
-    if(mode==="dr"){const x=t.replace(/^\d+\s*[\.\)]\s*/,"");out.push(T.numDR?zPara(zRuns(x),{num:T.numDR}):zPara(zRuns(t)));continue}
+    if(mode==="dr"&&/^Gradivo\s*:?$/i.test(t)){mode="gr";out.push(zPara(zRuns(t,{b:true})));continue}
+    if(mode==="dr"&&!POSTAVKA(t))mode="body";
+    if(mode==="dr"){const x=t.replace(/^\d+\s*[\.\)]\s*/,"").replace(/^[-–•]\s*/,"");out.push(T.numDR?zPara(zRuns(x),{num:T.numDR}):zPara(zRuns(t)));continue}
+    if(mode==="gr"&&!/^[-–•]?\s*Gradivo pod to/i.test(t)&&(SEKCIJA.test(t)||!POSTAVKA(t)&&t.length>200||/^(Predsednic|Predsednik|Direktor|Člani|Nadzorni svet|Na podlagi|Po pojasnilu)/i.test(t)))mode="body";
     if(mode==="gr"){if(/^[-–•]?\s*Gradivo pod to/i.test(t)){const x=t.replace(/^[-–•]\s*/,"");out.push(T.numG?zPara(zRuns(x),{num:T.numG}):zPara(zRuns(x)));}
       else{const x=t.replace(/^[-–•]\s*/,"");out.push(T.numSub?zPara(zRuns(x),{num:T.numSub,style:T.subStyle}):zPara(zRuns("– "+x),{ind:'w:left="1416"'}));}continue}
-    if((m=t.match(/^(AD|Ad|K točki)\s*(\d+)\s*[\.:\-–]?\s*(.*)$/))){out.push(zPara(zRuns(`Ad ${m[2]}`,{u:true})+"<w:r><w:rPr><w:u w:val=\"single\"/></w:rPr><w:tab/></w:r>"+zRuns(m[3],{u:true}),{style:T.head||undefined,jc:"both"}));continue}
+    if((m=t.match(/^(AD|Ad|K točki)\s*(\d+)\s*[\.:\-–]?\s*(.*)$/))){out.push(zPara(zRuns(`Ad ${m[2]}`,{u:true})+"<w:r><w:rPr><w:u w:val=\"single\"/></w:rPr><w:tab/></w:r>"+zRuns(zapNaslov(m[3]),{u:true}),{style:T.head||undefined,jc:"both"}));continue}
     if((m=t.match(/^((?:PREDLOG\s+)?SKLEP(?:A)?\s*(?:ŠT\.?\s*)?[\d\.\/]*\s*:?)\s*(.*)$/i))&&/^(predlog\s+)?sklep/i.test(t)&&t.length<200&&/^[A-ZČŠŽ\s\.\d\/:]+$/.test(m[1])){
-      out.push(zPara(zRuns(m[1].trim(),{b:true,i:true,u:true}),{jc:"both"}));blockSklep=true;if(m[2])out.push(zPara(zRuns(m[2],{b:true,i:true}),{jc:"both"}));continue}
-    if(blockSklep){out.push(zPara(zRuns(t,{b:true,i:true}),{jc:"both"}));continue}
+      out.push(zPara(zRuns(m[1].trim(),{b:true,i:true,u:true}),{jc:"both"}));blockSklep=true;sklepBes=false;if(m[2]){out.push(zPara(zRuns(m[2],{b:true,i:true}),{jc:"both"}));sklepBes=true}continue}
+    if(blockSklep&&GLAS.test(t)){blockSklep=false;out.push(zPara(zRuns(t),{jc:"both"}));continue}
+    if(blockSklep){out.push(zPara(zRuns(t,{b:true,i:true}),{jc:"both"}));sklepBes=true;continue}
     out.push(zPara(zRuns(t),{jc:"both"}));
   }
   return out.join("");
@@ -1325,7 +1355,7 @@ function vNastavitveSplosno(){
       <li><strong>Windows:</strong> v Edgeu ali Chromu kliknite ikono za namestitev v naslovni vrstici ali gumb »Namesti aplikacijo« zgoraj.</li>
       <li><strong>iPhone:</strong> v Safariju tapnite Deli → Dodaj na začetni zaslon. Odpirajte jo vedno z ikone na začetnem zaslonu.</li>
     </ul>
-    <p class="small muted">Različica 4.3 · ${isStandalone()?"nameščena aplikacija":"v brskalniku"}</p>
+    <p class="small muted">Različica 4.4 · ${isStandalone()?"nameščena aplikacija":"v brskalniku"}</p>
   </section>`;
 }
 
