@@ -53,6 +53,11 @@ Med snemanjem mora biti naprava povezana v internet. Če se povezava prekine, ap
 ### 6. Prenos podatkov iz različice v Claudu
 V aplikaciji v Claudu: **Nastavitve → Izvozi vse podatke**. V novi aplikaciji: **Nastavitve → Varnostna kopija → Uvozi podatke**. Uvoz samodejno ustvari družbo z nazivom iz izvoza.
 
+## Novo v različici 4.3
+
+### Osnutek zapisnika upošteva vse gradivo seje
+Gumb **Pripravi osnutek zapisnika** v navodilo za Claude samodejno vključi: vabilo na sejo, besedilo vsega pripetega gradiva k točkam (Word, PDF, Excel – PDF mora imeti besedilo, skeniranih ne prebere), označene pretekle zapisnike in prepis seje. Nad gumbom piše, kaj bo upoštevano. Brez API ključa kliknete **Kopiraj navodilo**, ga prilepite v Claude (datotek ni treba več pripenjati) in odgovor prilepite nazaj.
+
 ## Novo v različici 4
 
 ### Gradivo za seje

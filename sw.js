@@ -1,8 +1,8 @@
 // Service worker: aplikacija deluje tudi brez povezave.
-const VERSION = "nadzorni-svet-v10";
+const VERSION = "nadzorni-svet-v11";
 const SHELL = [
   "./", "./index.html", "./app.js", "./config.js", "./manifest.webmanifest",
-  "./msal-browser.min.js", "./jszip.min.js", "./mammoth.browser.min.js", "./xlsx.full.min.js",
+  "./msal-browser.min.js", "./jszip.min.js", "./mammoth.browser.min.js", "./xlsx.full.min.js", "./pdf.min.js", "./pdf.worker.min.js",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png", "./favicon-32.png"
 ];
 self.addEventListener("install", e => {

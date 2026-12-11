@@ -517,6 +517,7 @@ function vSeja(){
     <div class="fld"><span>Predloge (pretekli zapisniki)</span>
       ${predloge.length?`<div class="checks">${predloge.map(p=>`<label><input type="checkbox" id="pr-${p.id}" data-predloga="${p.id}" ${ui.izbranePredloge.includes(p.id)?"checked":""}>${esc(p.naziv)}</label>`).join("")}</div>`
       :`<span class="small">Ni naloženih preteklih zapisnikov. Brez njih bo osnutek v splošni obliki. <button class="btn ghost small" data-tab="predloge">Naloži pretekle zapisnike</button></span>`}</div>
+    <p class="small muted">Osnutek upošteva: vabilo${(s.vabilo||"").trim()?"":" (sestavljeno iz dnevnega reda)"} · ${vseP(s).length?`pripeto gradivo (${vseP(s).length} ${vseP(s).length===1?"datoteka":vseP(s).length<5?"datoteke":"datotek"})`:"brez pripetega gradiva"} · ${(ui.izbranePredloge||[]).length} ${(ui.izbranePredloge||[]).length===1?"pretekli zapisnik":"preteklih zapisnikov"} · ${(ui.prepis||"").trim()?`prepis (${NUM.format((ui.prepis||"").trim().length)} znakov)`:"<strong>prepis manjka</strong>"}${(ui.prepis||"").trim().length>160000?" – <strong>prepis je predolg, upoštevanih bo prvih 160.000 znakov</strong>":""}</p>
     <div class="row">
       ${isLocked(s)?`<span class="chip good">Zapisnik potrjen · zaklenjen</span><button class="btn ghost ${ui.confirm==="odk"?"danger armed":""}" data-act="zapisnik-odkleni">${ui.confirm==="odk"?"Potrdite odklep":"Odkleni za popravek"}</button>`
       :`<button class="btn primary ${busy.zapisnik?"busy":""}" data-act="zapisnik-pripravi" ${busy.zapisnik?"disabled":""}>${busy.zapisnik?"Pišem osnutek ":s.zapisnik?"Pripravi nov osnutek":"Pripravi osnutek zapisnika"}</button>`}
@@ -749,12 +750,22 @@ async function pripraviZapisnik(){
   if(!prepis){toast("Najprej naložite ali prilepite prepis seje (korak 4).");return}
   const pred=S.predloge.filter(p=>ui.izbranePredloge.includes(p.id));
   const predTxt=pred.map((p,i)=>`<predloga st="${i+1}" naziv="${p.naziv}">\n${String(p.besedilo||"").slice(0,24000)}\n</predloga>`).join("\n\n");
+  const vabilo=(s.vabilo||"").trim()||sestaviVabilo();
+  let grad={besedilo:"",stevilo:0,napake:[]};const nPril=vseP(s).length;
+  if(nPril){
+    if(!Sync.account)toast("Pripetega gradiva ni mogoče prebrati brez prijave v OneDrive – osnutek bo brez njega.",7000);
+    else{ui.busy.zapisnik=true;render();toast(`Berem pripeto gradivo (${nPril} ${nPril===1?"datoteka":nPril<5?"datoteke":"datotek"}) …`,8000);
+      try{grad=await gradivoZaZapisnik(s)}finally{ui.busy.zapisnik=false}
+      if(grad.napake.length)toast("Nekaterih datotek ni bilo mogoče prebrati: "+grad.napake.join(", "),8000)}
+  }
   const prompt=`Si izkušen tajnik nadzornega sveta slovenske družbe. Pripravi OSNUTEK ZAPISNIKA ${s.stevilka}. ${s.vrsta==="korespondencna"?"korespondenčne":"redne"} seje nadzornega sveta družbe ${d.naziv||"[PREVERI: naziv družbe]"}.
 
 Pravila:
 - ${pred.length?"Natančno posnemaj strukturo, oblikovanje glave, ustaljene formulacije, način oštevilčenja sklepov in zaključek iz priloženih preteklih zapisnikov (predlog). Iz predlog ne prepisuj vsebine, ki ne velja za to sejo.":"Uporabi običajno strukturo zapisnika seje nadzornega sveta d.o.o.: glava, prisotni, ugotovitev sklepčnosti, potrditev dnevnega reda, obravnava po točkah s povzetkom razprave in sklepi, zaključek, podpisa (zapisnikar, predsednica)."}
 - V prepisu so govorci lahko označeni kot »Govorec 1«, »Govorec 2« … Kdo je kdo, ugotovi iz vsebine (nagovori, predstavitve, vloga v razpravi); kjer ni jasno, zapiši [PREVERI: govorec].
-- Vsebino povzemi izključno iz prepisa. Razpravo povzemi jedrnato in stvarno, v tretji osebi, brez dobesednih navedb, razen kjer je pomembno.
+- Potek razprave, predloge razpravljavcev, sprejete sklepe in izide glasovanja povzemi izključno iz prepisa. Razpravo povzemi jedrnato in stvarno, v tretji osebi, brez dobesednih navedb, razen kjer je pomembno.
+- Vabilo uporabi za dnevni red, vrstni red točk, seznam gradiva po točkah in predloge sklepov. Če se sprejeti sklep razlikuje od predloga v vabilu, zapiši sklep tako, kot je bil sprejet na seji.
+- Gradivo k točkam uporabi za točne podatke, ki jih zapisnik potrebuje (zneski, odstotki, datumi, variante, nazivi dokumentov). Gradiva ne povzemaj obširno; pod točko ga navedi in povzemi le bistveno, kar je bilo obravnavano.
 - Sklepe zapiši natančno, kot so bili sprejeti, vsakega z izidom glasovanja (npr. "Sklep je bil sprejet soglasno." ali s številom glasov ZA/PROTI), oštevilči jih tako kot v predlogah.
 - Nič si ne izmišljuj. Kjer prepis ni jasen (ime, številka, izid glasovanja, rok), zapiši [PREVERI: kaj je treba preveriti].
 ${d.pravila?"- Upoštevaj tudi ta pravila predsednice NS (imajo prednost pred predlogami):\n"+d.pravila.split(/\n+/).filter(Boolean).map(x=>"  • "+x.trim()).join("\n")+"\n":""}- Piši v knjižni slovenščini. Vrni samo besedilo zapisnika kot navadno besedilo, brez markdown oznak (brez #, ** ali tabel). Naslove razdelkov piši z VELIKIMI ČRKAMI v svoji vrstici.
@@ -771,7 +782,12 @@ Podatki o seji:
 Dnevni red s predlogi sklepov:
 ${(s.tocke||[]).map((t,i)=>`${i+1}. ${t.naslov}${t.gradivo?"\n   Gradivo: "+t.gradivo:""}${t.predlog?"\n   Predlog sklepa: "+t.predlog:""}`).join("\n")}
 
-${pred.length?"PRETEKLI ZAPISNIKI (predloge za obliko in slog):\n"+predTxt+"\n\n":""}PREPIS POSNETKA SEJE:
+VABILO NA SEJO:
+<vabilo>
+${vabilo}
+</vabilo>
+
+${grad.stevilo?"GRADIVO K TOČKAM DNEVNEGA REDA (besedilo pripetih datotek):\n"+grad.besedilo+"\n\n":""}${pred.length?"PRETEKLI ZAPISNIKI (predloge za obliko in slog):\n"+predTxt+"\n\n":""}PREPIS POSNETKA SEJE:
 <prepis>
 ${prepis.slice(0,160000)}
 </prepis>
@@ -1309,7 +1325,7 @@ function vNastavitveSplosno(){
       <li><strong>Windows:</strong> v Edgeu ali Chromu kliknite ikono za namestitev v naslovni vrstici ali gumb »Namesti aplikacijo« zgoraj.</li>
       <li><strong>iPhone:</strong> v Safariju tapnite Deli → Dodaj na začetni zaslon. Odpirajte jo vedno z ikone na začetnem zaslonu.</li>
     </ul>
-    <p class="small muted">Različica 4.2 · ${isStandalone()?"nameščena aplikacija":"v brskalniku"}</p>
+    <p class="small muted">Različica 4.3 · ${isStandalone()?"nameščena aplikacija":"v brskalniku"}</p>
   </section>`;
 }
 
@@ -2031,6 +2047,47 @@ function vPriloge(t,i){
       :`<label class="btn ghost small" for="pf-${i}">+ Pripni gradivo</label><input type="file" id="pf-${i}" data-pril="${i}" multiple hidden>`}</div>`;
 }
 const vseP=s=>(s.tocke||[]).flatMap(t=>t.priloge||[]);
+
+/* ---------- branje pripetega gradiva (Word, PDF, Excel, besedilo) ---------- */
+const GRAD_TXT={}; // predpomnilnik: id datoteke v OneDrivu → besedilo
+let PDFJS=null;
+function loadPdfJs(){
+  if(PDFJS)return PDFJS;
+  PDFJS=new Promise((ok,err)=>{const sc=document.createElement("script");sc.src="pdf.min.js";
+    sc.onload=()=>{try{window.pdfjsLib.GlobalWorkerOptions.workerSrc="pdf.worker.min.js";ok(window.pdfjsLib)}catch(e){err(e)}};
+    sc.onerror=()=>{PDFJS=null;err(new Error("bralnika PDF ni bilo mogoče naložiti"))};document.head.appendChild(sc)});
+  return PDFJS;
+}
+async function besediloDatoteke(p){
+  if(GRAD_TXT[p.id]!=null)return GRAD_TXT[p.id];
+  const ext=(String(p.ime||"").split(".").pop()||"").toLowerCase();
+  const blob=await Sync.download(p.id);const ab=await blob.arrayBuffer();let t="";
+  if(ext==="docx"){t=(await mammoth.extractRawText({arrayBuffer:ab})).value}
+  else if(ext==="pdf"){
+    const lib=await loadPdfJs();const doc=await lib.getDocument({data:new Uint8Array(ab)}).promise;const out=[];
+    for(let i=1;i<=doc.numPages&&i<=150;i++){const pg=await doc.getPage(i);const c=await pg.getTextContent();
+      out.push(c.items.map(x=>x.str+(x.hasEOL?"\n":" ")).join("").replace(/[ \t]+\n/g,"\n"))}
+    t=out.join("\n\n").trim();if(!t)t="[PDF nima besedila – verjetno je skeniran; vsebine ni bilo mogoče prebrati]";
+  }
+  else if(["xlsx","xlsm","xls"].includes(ext)){const wb=XLSX.read(ab,{type:"array"});t=wb.SheetNames.map(n=>`List ${n}:\n`+XLSX.utils.sheet_to_csv(wb.Sheets[n],{FS:"\t",blankrows:false})).join("\n\n")}
+  else if(["txt","csv","md"].includes(ext)){t=new TextDecoder().decode(ab)}
+  else t=`[vrste datoteke .${ext} ni mogoče prebrati – upoštevaj le ime datoteke]`;
+  t=t.replace(/\n{3,}/g,"\n\n").trim();
+  GRAD_TXT[p.id]=t;return t;
+}
+async function gradivoZaZapisnik(s){
+  const MAX_ENO=30000,MAX_VSE=120000;let skupaj=0;const kosi=[],napake=[];
+  for(const [i,t] of (s.tocke||[]).entries()){
+    for(const p of (t.priloge||[])){
+      let txt;try{txt=await besediloDatoteke(p)}catch(e){napake.push(p.ime);txt=`[datoteke ni bilo mogoče prebrati: ${e.message||e}]`}
+      if(txt.length>MAX_ENO)txt=txt.slice(0,MAX_ENO)+"\n[… besedilo skrajšano]";
+      if(skupaj+txt.length>MAX_VSE)txt=txt.slice(0,Math.max(0,MAX_VSE-skupaj))+"\n[… preostalo gradivo izpuščeno zaradi dolžine]";
+      skupaj+=txt.length;
+      kosi.push(`<gradivo tocka="${i+1}" naslov_tocke="${esc(t.naslov||"")}" datoteka="${esc(p.ime)}">\n${txt}\n</gradivo>`);
+    }
+  }
+  return {besedilo:kosi.join("\n\n"),stevilo:kosi.length,napake};
+}
 
 /* ---------- 2: vabilo po e-pošti (osnutek v Outlooku) ---------- */
 const MAIL_SCOPES=["Mail.ReadWrite"];
